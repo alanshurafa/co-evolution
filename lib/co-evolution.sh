@@ -99,6 +99,7 @@ agent_kind() {
     claude) printf 'claude' ;;
     codex)  printf 'codex' ;;
     glm)    printf 'glm' ;;
+    gemini|grok|muse|chatgpt) printf '%s' "$1" ;;
     kimi)   printf 'kimi' ;;
     *)      return 1 ;;
   esac
@@ -126,6 +127,56 @@ find_kimi_cli() {
   return 1
 }
 
+# Direct text APIs use fixed origins. Never forward one provider's key to another.
+chat_provider() {
+  case "$1" in
+    gemini) CHAT_KEY=GEMINI_API_KEY; CHAT_MODEL="${GEMINI_MODEL:-gemini-4-hydrogen}"; CHAT_URL=https://generativelanguage.googleapis.com/v1beta/openai/chat/completions ;;
+    grok) CHAT_KEY=XAI_API_KEY; CHAT_MODEL="${GROK_MODEL:-grok-4.7}"; CHAT_URL=https://api.grok.com/v1/chat/completions ;;
+    muse) CHAT_KEY=MODEL_API_KEY; CHAT_MODEL="${MUSE_MODEL:-muse-spark-1.3}"; CHAT_URL=https://api.meta.ai/v1/chat/completions ;;
+    chatgpt) CHAT_KEY=OPENAI_API_KEY; CHAT_MODEL="${CHATGPT_MODEL:-gpt-5-mini}"; CHAT_URL=https://api.openai.com/v1/chat/completions ;;
+    *) return 1 ;;
+  esac
+}
+
+# Check the model family because compose runs on A and later composer turns on B.
+chat_role_model() {
+  chat_provider "$1" || return 1
+  case "$1:$2" in
+    gemini:gemini-*|grok:grok-*|muse:muse-*|chatgpt:gpt-*) printf '%s' "$2" ;;
+    *) printf '%s' "$CHAT_MODEL" ;;
+  esac
+}
+
+invoke_chat_api() (
+  set +x
+  local agent="$1" model="$2" prompt="$3" output="$4" errors="$5" tmp
+  umask 077
+  : > "$output" || exit 1
+  : > "$errors" || exit 1
+  chat_provider "$agent" || exit 1
+  require_phase_timeout
+  tmp=$(mktemp -d) || exit 1
+  trap 'rm -rf "$tmp"' EXIT
+  jq -Rs --arg model "$model" '{model:$model,messages:[{role:"user",content:.}]}' \
+    < "$prompt" > "$tmp/body" || exit 1
+  # Header on stdin avoids argv, disk and curlrc. No redirects or error bodies in logs.
+  if ! printf 'Authorization: Bearer %s\n' "${!CHAT_KEY}" |
+    curl -q --silent --show-error --fail --connect-timeout 15 --max-time "$EFFECTIVE_PHASE_TIMEOUT" \
+      --header @- --header 'Content-Type: application/json' --data-binary "@$tmp/body" \
+      "$CHAT_URL" > "$tmp/result" 2>"$errors"; then
+    printf '%s request failed\n' "$agent" >> "$errors"
+    exit 1
+  fi
+  # A quota error, refusal or partial answer must never replace a document.
+  if ! jq -ers 'select(length == 1) | .[0] | select(.error == null) |
+    .choices[0] | select(.finish_reason == "stop" and (.message.refusal | not)) |
+    .message.content | strings | select(test("\\S"))' "$tmp/result" > "$tmp/text" 2>/dev/null; then
+    printf '%s returned no complete text response\n' "$agent" >> "$errors"
+    exit 1
+  fi
+  cat "$tmp/text" > "$output"
+)
+
 # Non-live prerequisite checks for document seats. The caller can surface the
 # specific failure through SEAT_PREREQ_ERROR. Claude/Codex deliberately retain
 # their existing invocation-time validation behavior.
@@ -137,6 +188,18 @@ seat_prereqs_ok() {
 
   case "$agent" in
     claude|codex)
+      return 0
+      ;;
+    gemini|grok|muse|chatgpt)
+      chat_provider "$agent" || return 1
+      if [[ ! "${!CHAT_KEY:-}" =~ ^[A-Za-z0-9._~+/=-]+$ ]]; then
+        SEAT_PREREQ_ERROR="$agent requires a valid $CHAT_KEY in the environment or .env.local"
+        return 1
+      fi
+      if ! command -v curl >/dev/null || ! command -v jq >/dev/null; then
+        SEAT_PREREQ_ERROR="$agent requires curl and jq"
+        return 1
+      fi
       return 0
       ;;
     glm)

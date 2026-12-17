@@ -23,6 +23,49 @@ bash ./co-evolve-bouncer.sh --vanilla --bounce-only docs/plan.md
 Use `dev-review` only when you want a code-focused compose -> bounce -> execute
 -> verify workflow.
 
+## Provider setup
+
+For a conversation with a guaranteed return turn, run from the checkout.
+
+```bash
+bash co-evolve-bouncer.sh --roundtable claude,gemini,grok,muse,chatgpt "How should we test a calendar app?"
+bash co-evolve-bouncer.sh --roundtable gemini,grok "Compare two test strategies"
+```
+
+Use two to eight entries. Each turn receives the topic and all earlier replies.
+The first agent takes one extra turn to summarize disagreements. A five-agent run
+makes six calls and can incur charges. All selected providers see the shared text.
+Keep sensitive material out of the topic. The CLI prints the path to the local
+`thread.json` transcript with turn numbers, reply links and completion status.
+A failed call stops the conversation and preserves earlier replies. Each invocation
+starts a new thread. There is no connection to existing consumer chat sessions.
+
+| Name | Required credential | Default model | Environment override |
+|---|---|---|---|
+| claude | Signed-in Claude Code | Existing Claude default | CLAUDE_MODEL |
+| gemini | GEMINI_API_KEY | gemini-4-hydrogen | GEMINI_MODEL |
+| grok | XAI_API_KEY | grok-4.7 | GROK_MODEL |
+| muse | MODEL_API_KEY (Meta) | muse-spark-1.3 | MUSE_MODEL |
+| chatgpt | OPENAI_API_KEY (OpenAI API) | gpt-5-mini | CHATGPT_MODEL |
+
+Supply keys as environment variables or one NAME=value per line in the ignored
+`.env.local` beside the runner. The environment wins. Set model overrides in the
+process environment. Use curl 7.55+ and jq for API calls. Claude roundtables also
+need timeout, gtimeout or perl. PHASE_TIMEOUT sets the per-turn limit in seconds.
+The existing codex CLI remains available for document review.
+
+For a file, both Bash and MCP accept the four new API names on either side.
+Choose `--chain` (MCP `chain: true`) for three passes, including the return
+to the reviewer. Ordinary bounces can stop at the first clean pass. API agents
+accept model overrides matching their model family and use default effort.
+
+```bash
+bash co-evolve-bouncer.sh --vanilla --chain --agents gemini,muse --bounce-only docs/plan.md
+bash tests/multi-provider-simulation.sh
+# This opt-in check sends a synthetic topic to all five providers and can incur charges.
+CO_EVOLVE_LIVE_ROUNDTABLE=1 bash tests/live-roundtable-simulation.sh
+```
+
 ## Prerequisites
 
 Check your machine in one command — it lists everything below with an
@@ -34,7 +77,7 @@ bash scripts/doctor.sh
 
 What the components need:
 
-- **Everywhere:** Bash (3.2+ works, including stock macOS `/bin/bash`; 4+ recommended), `git`, `jq`, `awk`, and the `claude` CLI — **logged in** (run `claude` once interactively; an unauthenticated CLI is the most common silent failure).
+- **Default CLI pair:** Bash (3.2+ works, including stock macOS `/bin/bash`; 4+ recommended), `git`, `jq`, `awk`, and the `claude` CLI — **logged in** (run `claude` once interactively; an unauthenticated CLI is the most common silent failure).
 - **Cross-AI passes and `dev-review` (default composer/executor):** the `codex` CLI. `co-evolve --vanilla` works without it.
 - **Eval harness (`evals/`) and PEL lab (`lab/pel/`):** the mikefarah/Go `yq` (v4+), **not** the Python `yq` from Debian/Ubuntu's `apt install yq`, which is incompatible. Those components fail fast if the wrong `yq` is on `PATH`. `xxd` is used for byte-level eval diagnostics.
 - **PEL PR emission:** the `gh` CLI (dry-run mode works without it).
@@ -45,7 +88,7 @@ What the components need:
 The runtime is plain Bash, so Co-Evolution installs the same way on every
 platform. You need a Bash shell, `git`, and the agent CLIs the bouncer calls —
 `claude`, plus `codex` for the default cross-AI pass. `jq` and `yq` (mikefarah's
-Go build) are only needed if you run the eval harness under `evals/`.
+Go build) are needed for the eval harness. Direct API agents also need `jq` and curl.
 
 | Platform | Shell to run it in | Install git (+ optional jq/yq) |
 |----------|--------------------|--------------------------------|
@@ -232,7 +275,7 @@ are pinned to LF endings and Windows/WSL path arguments are normalized
 automatically. The 3-OS CI suite validates the hermetic (stubbed-CLI)
 simulations, not live-LLM runs. Next steps:
 
-- Additional agent adapters (Gemini CLI, Ollama, direct API calls)
+- Additional agent adapters (Gemini CLI, Ollama)
 - Standalone bounce protocol spec
 - Proper CLI (`co-evolve bounce`, `co-evolve init`)
 

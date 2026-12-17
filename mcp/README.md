@@ -23,13 +23,16 @@ npm i -g @alanshurafa/co-evolution-mcp
 | bash | running the bouncer | ships with macOS/Linux; Windows: [Git for Windows](https://gitforwindows.org/) |
 | `claude` CLI (logged in) | the default reviewer agent | [docs.claude.com/claude-code/install](https://docs.claude.com/claude-code/install), then run `claude` once to log in |
 | `codex` CLI | the default composer agent (skippable: set both agents to `claude`) | [github.com/openai/codex](https://github.com/openai/codex) |
-| `jq` *(optional except required by `kimi`)* | raw Kimi Markdown extraction; per-run state + behavior scores | [jqlang.org/download](https://jqlang.org/download/) |
+| `jq` *(required for API agents)* | API response parsing, per-run state and behavior scores | [jqlang.org/download](https://jqlang.org/download/) |
 | `yq` v4+, mikefarah build *(optional)* | the deterministic scorer | [github.com/mikefarah/yq](https://github.com/mikefarah/yq) |
 
 Missing optional tools never fail a call: you get the bounced document and a
-`receipts_note` telling you what to install for the full scorecard. The `kimi`
-seat is the exception because it needs `jq` to extract raw assistant Markdown
-from Kimi's stream output.
+`receipts_note` telling you what to install for the full scorecard.
+
+API agents require curl and jq. Both agent fields accept `claude`, `codex`, `glm`,
+`kimi`, `gemini`, `grok`, `muse` and `chatgpt`. See the [provider guide](../README.md#provider-setup).
+Supply keys in the process environment or a trusted `.env.local` in the server working directory
+or document folder. The full roundtable is available through the Bash entrypoint.
 
 ## Client configuration
 
@@ -66,9 +69,10 @@ from Kimi's stream output.
 | Input | Type | Default | Notes |
 |-------|------|---------|-------|
 | `document_path` | string | *(required)* | markdown document to bounce |
+| `chain` | boolean | false | run all three passes, overriding `max_bounces` |
 | `max_bounces` | int 1–5 | 2 | passes between the agents |
-| `reviewer_agent` | `claude` \| `codex` | `claude` | |
-| `composer_agent` | `claude` \| `codex` | `codex` | |
+| `reviewer_agent` | agent name | `claude` | |
+| `composer_agent` | agent name | `codex` | |
 | `in_place` | boolean | `false` | overwrite the input document |
 | `output_path` | string | `<input>.bounced.md` | ignored when `in_place` |
 | `runs_dir` | string | `<document_dir>/.co-evolve/runs` | where run artifacts accumulate |

@@ -11,12 +11,21 @@ export interface PreflightResult {
   installInstructions: Record<string, string>;
 }
 
+export const API_KEYS: Readonly<Record<string, string>> = {
+  glm: "ZAI_API_KEY",
+  kimi: "KIMI_API_KEY",
+  gemini: "GEMINI_API_KEY",
+  grok: "XAI_API_KEY",
+  muse: "MODEL_API_KEY",
+  chatgpt: "OPENAI_API_KEY",
+};
+
 const INSTALL: Record<string, string> = {
   bash: "macOS/Linux ship bash; on Windows install Git for Windows (https://gitforwindows.org/) and run your MCP client where Git Bash is on PATH",
   claude: "https://docs.claude.com/claude-code/install — then run `claude` once interactively to log in",
   codex: "https://github.com/openai/codex — required only when an agent argument selects codex",
-  curl: "https://curl.se/download.html — required by direct GLM and Kimi API seats",
-  jq: "https://jqlang.org/download/ — required by direct GLM/Kimi seats; otherwise enables state.json + behavior scores",
+  curl: "https://curl.se/download.html — required by direct API seats",
+  jq: "https://jqlang.org/download/ — required by direct API seats; otherwise enables state.json + behavior scores",
   yq: "https://github.com/mikefarah/yq (the Go build, v4+) — enables the deterministic scorer",
 };
 
@@ -47,7 +56,7 @@ export function preflight(agents: string[]): PreflightResult {
     required.add("claude");
   }
   if (agents.includes("codex")) required.add("codex");
-  if (agents.includes("glm") || agents.includes("kimi")) {
+  if (agents.some((agent) => Object.hasOwn(API_KEYS, agent))) {
     required.add("curl");
     required.add("jq");
   }
