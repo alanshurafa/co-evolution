@@ -6,7 +6,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export CO_EVOLVE_ENV_FILE="$work/keys" CO_EVOLVE_RUNS_DIR="$work/runs" TRACE="$work/trace"
 unset GEMINI_API_KEY XAI_API_KEY MODEL_API_KEY OPENAI_API_KEY GROK_MODEL GEMINI_MODEL MUSE_MODEL CHATGPT_MODEL
-unset COMPOSER_MODEL REVIEWER_MODEL REVIEWER_EFFORT COMPOSER_EFFORT
+unset COMPOSER_MODEL REVIEWER_MODEL REVIEWER_EFFORT COMPOSER_EFFORT RELAY_TEST
 export PATH="$work:$PATH"
 run() { bash "$root/co-evolve-bouncer.sh" "$@"; }
 cat > "$work/curl" <<'STUB'
@@ -25,6 +25,11 @@ case "$3" in
 esac
 [[ "$(cat)" == "Authorization: Bearer fixture-key-$seat" ]]
 prompt=$(jq -er '.messages[0] | select(.role == "user") | .content' "$file")
+if [[ -n "${RELAY_TEST:-}" ]]; then
+  answer=$(printf '%s\n' "$prompt" | relay-answer)
+  jq -n --arg text "$answer" '{choices:[{finish_reason:"stop",message:{content:$text}}]}'
+  exit
+fi
 if [[ -s "$TRACE" ]]; then
   [[ "$prompt" == *"proof-$(tail -1 "$TRACE")"* ]]
 fi
@@ -42,6 +47,10 @@ cat > "$work/claude" <<'STUB'
 #!/usr/bin/env bash
 set -eu
 prompt=$(cat)
+if [[ -n "${RELAY_TEST:-}" ]]; then
+  printf '%s\n' "$prompt" | relay-answer
+  exit
+fi
 if [[ -s "$TRACE" ]]; then [[ "$prompt" == *"proof-$(tail -1 "$TRACE")"* ]]; fi
 echo claude >> "$TRACE"
 echo 'Here is the revised project plan with a unique handoff token from the reviewer proof-claude.'
@@ -80,3 +89,24 @@ for fault in truncated malformed quota blank; do
 done
 if grep -RE 'fixture-key|sensitive error' "$work/runs" "$work/quota" "$work/log"; then exit 1; fi
 echo 'PASS credentials and error bodies absent from artifacts'
+
+# Exercise the opt-in script itself with local fixtures. Read the previous
+# message from each request, without a shared turn counter or side channel.
+cat > "$work/relay-answer" <<'STUB'
+#!/usr/bin/env bash
+set -euo pipefail
+sed '1d' | jq -er '
+  select(.topic | startswith("What is 2 + 2?")) |
+  if (.messages | length) == 0 then 2 + 2
+  else (.messages[-1].text | tonumber) + 1 end'
+STUB
+chmod +x "$work/relay-answer"
+simulate_relay() {
+  RELAY_TEST=1 CO_EVOLVE_LIVE_ROUNDTABLE=1 bash "$root/tests/live-roundtable-simulation.sh"
+}
+simulate_relay > "$work/log"
+echo 'PASS simulated arithmetic relay from 4 through 9'
+printf '#!/usr/bin/env bash\ncat >/dev/null\necho 4\n' > "$work/relay-answer"
+if simulate_relay > "$work/log" 2>&1; then exit 1; fi
+grep -q 'expected six linked replies' "$work/log"
+echo 'PASS six identical nonempty replies rejected'
