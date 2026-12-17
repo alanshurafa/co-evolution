@@ -13,18 +13,19 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { LineBuffer, progressMessage } from "./progress.js";
-import { findOnPath } from "./preflight.js";
+import { API_KEYS, findOnPath } from "./preflight.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 // dist/src/ -> package root -> vendor/co-evolution/
 export const VENDOR_ROOT = resolve(HERE, "..", "..", "vendor", "co-evolution");
 
-export const AGENTS = ["claude", "codex", "glm", "kimi"] as const;
+export const AGENTS = ["claude", "codex", "glm", "kimi", "gemini", "grok", "muse", "chatgpt"] as const;
 export type Agent = (typeof AGENTS)[number];
 
 export interface BounceOptions {
   documentPath: string;
   maxBounces: number;
+  chain?: boolean;
   reviewerAgent: Agent;
   composerAgent: Agent;
   outputPath: string;
@@ -162,79 +163,30 @@ export function runtimePrerequisites(
     }
   }
 
-  if (agents.includes("glm")) {
-    if (!findOnPath("curl")) {
-      throw runtimeError(
-        "glm",
-        "curl",
-        "glm seat requires curl for the direct Z.AI API",
-      );
+  const candidates = new Set([
+    resolve(process.cwd(), ".env.local"),
+    resolve(dirname(opts.documentPath), ".env.local"),
+  ]);
+  for (const agent of new Set(agents)) {
+    const name = API_KEYS[agent];
+    if (!name) continue;
+    for (const tool of ["curl", "jq"]) {
+      if (!findOnPath(tool)) {
+        throw runtimeError(agent, tool, `${agent} seat requires ${tool}`);
+      }
     }
-    if (!findOnPath("jq")) {
-      throw runtimeError(
-        "glm",
-        "jq",
-        "glm seat requires jq for Z.AI request and response handling",
-      );
-    }
-
-    let key = process.env.ZAI_API_KEY?.trim() || null;
+    let key = process.env[name]?.trim() || null;
     if (!key) {
-      const candidates = [
-        resolve(process.cwd(), ".env.local"),
-        resolve(dirname(opts.documentPath), ".env.local"),
-      ];
-      for (const candidate of new Set(candidates)) {
-        key = namedEnvValue(candidate, "ZAI_API_KEY");
+      for (const candidate of candidates) {
+        key = namedEnvValue(candidate, name);
         if (key) break;
       }
     }
     if (!key) {
-      throw runtimeError(
-        "glm",
-        "ZAI_API_KEY",
-        "glm seat requires ZAI_API_KEY in the process environment or targeted .env.local",
-      );
+      throw runtimeError(agent, name,
+        `${agent} seat requires ${name} in the process environment or targeted .env.local`);
     }
-    // Child-scoped only. Never write this back to process.env or error output.
-    childEnv.ZAI_API_KEY = key;
-  }
-
-  if (agents.includes("kimi")) {
-    if (!findOnPath("curl")) {
-      throw runtimeError(
-        "kimi",
-        "curl",
-        "kimi seat requires curl for the direct Kimi API",
-      );
-    }
-    if (!findOnPath("jq")) {
-      throw runtimeError(
-        "kimi",
-        "jq",
-        "kimi seat requires jq for Kimi request and response handling",
-      );
-    }
-
-    let key = process.env.KIMI_API_KEY?.trim() || null;
-    if (!key) {
-      const candidates = [
-        resolve(process.cwd(), ".env.local"),
-        resolve(dirname(opts.documentPath), ".env.local"),
-      ];
-      for (const candidate of new Set(candidates)) {
-        key = namedEnvValue(candidate, "KIMI_API_KEY");
-        if (key) break;
-      }
-    }
-    if (!key) {
-      throw runtimeError(
-        "kimi",
-        "KIMI_API_KEY",
-        "kimi seat requires KIMI_API_KEY in the process environment or targeted .env.local",
-      );
-    }
-    childEnv.KIMI_API_KEY = key;
+    childEnv[name] = key;
   }
 
   return childEnv;
@@ -302,8 +254,7 @@ export async function runBounce(opts: BounceOptions): Promise<BounceResult> {
     pathForBash(bouncer, bashPath),
     "--vanilla",
     "--bounce-only",
-    "--bounces",
-    String(opts.maxBounces),
+    ...(opts.chain ? ["--chain"] : ["--bounces", String(opts.maxBounces)]),
     "--agents",
     `${opts.reviewerAgent},${opts.composerAgent}`,
     "--output",

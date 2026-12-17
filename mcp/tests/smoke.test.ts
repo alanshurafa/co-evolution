@@ -335,3 +335,29 @@ test("unknown agents produce a structured error", () => {
     rmSync(work, { recursive: true, force: true });
   }
 });
+
+test("API pairs read only selected file keys and preserve the parent environment", () => {
+  const work = mkdtempSync(join(tmpdir(), "mcp-api-pairs-"));
+  const keys = ["GEMINI_API_KEY", "XAI_API_KEY", "MODEL_API_KEY", "OPENAI_API_KEY"];
+  const original = keys.map((key) => process.env[key]);
+  const cwd = process.cwd();
+  try {
+    process.chdir(work);
+    for (const key of keys) delete process.env[key];
+    writeFileSync(join(work, ".env.local"), keys.map((key) => key + "=fixture-" + key).join("\n"));
+    const first = runtimePrerequisites(prerequisiteOptions(work, "gemini", "grok"));
+    const second = runtimePrerequisites(prerequisiteOptions(work, "muse", "chatgpt"));
+    keys.forEach((key, index) => {
+      assert.equal(first[key], index < 2 ? "fixture-" + key : undefined);
+      assert.equal(second[key], index >= 2 ? "fixture-" + key : undefined);
+      assert.equal(process.env[key], undefined);
+    });
+  } finally {
+    process.chdir(cwd);
+    keys.forEach((key, index) => {
+      if (original[index] === undefined) delete process.env[key];
+      else process.env[key] = original[index];
+    });
+    rmSync(work, { recursive: true, force: true });
+  }
+});

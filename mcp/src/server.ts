@@ -16,6 +16,8 @@ const INPUT_SHAPE = {
     .describe("Path to the markdown document to bounce (absolute, or relative to the server's cwd)"),
   max_bounces: z.number().int().min(1).max(5).default(2)
     .describe("Bounce passes between the agents (default 2)"),
+  chain: z.boolean().default(false)
+    .describe("Require three passes (reviewer, composer, reviewer). Overrides max_bounces."),
   reviewer_agent: z.enum(AGENTS).default("claude"),
   composer_agent: z.enum(AGENTS).default("codex"),
   in_place: z.boolean().default(false)
@@ -109,6 +111,7 @@ export function createServer(): McpServer {
         const result = await runBounce({
           documentPath,
           maxBounces: args.max_bounces,
+          chain: args.chain,
           reviewerAgent: args.reviewer_agent,
           composerAgent: args.composer_agent,
           outputPath,
